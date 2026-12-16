@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ArrowRight, BookOpen, Check, Eye, Layers3, RotateCcw, Volume2 } from 'lucide-react'
+import { ArrowRight, BookOpen, Check, Eye, Layers3, LoaderCircle, RotateCcw, Volume2 } from 'lucide-react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
+import { useKoreanSpeech } from '@/hooks/use-korean-speech'
 import { useStudy } from '@/hooks/use-study'
 import { highlightVocabulary } from '@/lib/text'
 import type { ReviewRating } from '@/types'
@@ -11,21 +11,10 @@ export default function ReviewPage() {
   const [revealed, setRevealed] = useState(false)
   const [reviewedCount, setReviewedCount] = useState(0)
   const [sessionTotal] = useState(() => Math.min(dueWords.length, settings.dailyLimit))
+  const { speak, activeText, loadingText } = useKoreanSpeech()
   const current = dueWords[0]
   const article = current ? articles.find((item) => item.id === current.articleId) : undefined
   const finished = sessionTotal > 0 && (reviewedCount >= sessionTotal || !current)
-
-  const speak = (text: string) => {
-    if (!('speechSynthesis' in window)) {
-      toast.error('当前浏览器不支持语音朗读')
-      return
-    }
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = 'ko-KR'
-    utterance.rate = 0.82
-    window.speechSynthesis.speak(utterance)
-  }
 
   const rate = (rating: ReviewRating) => {
     if (!current || !revealed) return
@@ -64,6 +53,12 @@ export default function ReviewPage() {
   }
 
   const vocab = article?.vocab.filter((item) => item.lemma === current.lemma) ?? []
+  const reviewVocab = vocab.length || !current ? vocab : [{
+    lemma: current.lemma,
+    meaningZh: current.meaningZh,
+    pos: current.pos,
+    forms: [current.lemma],
+  }]
 
   return (
     <div className="page-container review-page">
@@ -81,19 +76,20 @@ export default function ReviewPage() {
       <section className="review-card" aria-live="polite">
         <div className="flex items-center justify-between gap-4 border-b border-border pb-4 text-xs text-muted-foreground">
           <span>{article?.titleKo ?? '文章原句'} · {article?.titleZh}</span>
-          <button type="button" className="icon-button" onClick={() => speak(current.sentenceKo)} aria-label="朗读原句"><Volume2 size={19} /></button>
+          <button type="button" className="icon-button" onClick={() => speak(current.sentenceKo)} aria-label={activeText === current.sentenceKo ? '停止朗读原句' : '朗读原句'}>{loadingText === current.sentenceKo ? <LoaderCircle size={19} className="animate-spin" /> : <Volume2 size={19} />}</button>
         </div>
         <div className="py-10 md:py-14">
           <p lang="ko" className="review-sentence">
-            {highlightVocabulary(current.sentenceKo, vocab).map((part, index) => part.vocab
+            {highlightVocabulary(current.sentenceKo, reviewVocab).map((part, index) => part.vocab
               ? <mark key={index}>{part.text}</mark>
               : <span key={index}>{part.text}</span>)}
           </p>
           {revealed ? (
             <div className="answer-panel">
               <p className="text-base leading-7 text-muted-foreground">{current.sentenceZh}</p>
-              <div className="mt-6 flex flex-wrap items-baseline justify-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <strong lang="ko" className="font-serif text-3xl">{current.lemma}</strong>
+                <button type="button" className="sentence-action" onClick={() => speak(current.lemma)} aria-label={`朗读单词 ${current.lemma}`}>{loadingText === current.lemma ? <LoaderCircle size={17} className="animate-spin" /> : <Volume2 size={17} />}</button>
                 <span className="text-sm text-muted-foreground">{current.pos}</span>
               </div>
               <p className="mt-2 text-xl font-semibold text-[var(--brand-accent)]">{current.meaningZh}</p>

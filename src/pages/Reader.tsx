@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookmarkPlus, Check, ExternalLink, Eye, EyeOff, Languages, Minus, Plus, Volume2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, BookmarkPlus, Check, ExternalLink, Eye, EyeOff, Languages, LoaderCircle, Minus, Plus, Volume2, X } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { useKoreanSpeech } from '@/hooks/use-korean-speech'
 import { useStudy } from '@/hooks/use-study'
-import { highlightVocabulary, sentencePairs } from '@/lib/text'
+import { sentencePairs, tokenizeKoreanWords } from '@/lib/text'
 import type { VocabItem } from '@/types'
 
 type ActiveWord = {
   key: string
+  surface: string
   vocab: VocabItem
+  annotated: boolean
   sentenceKo: string
   sentenceZh: string
 }
@@ -22,13 +25,8 @@ function ReaderContent() {
   const [translations, setTranslations] = useState<Set<string>>(new Set())
   const [activeWord, setActiveWord] = useState<ActiveWord | null>(null)
   const [fontSize, setFontSize] = useState(21)
-  const [speaking, setSpeaking] = useState(false)
   const [completedNow, setCompletedNow] = useState(false)
-
-  useEffect(() => {
-    window.speechSynthesis?.cancel()
-    return () => window.speechSynthesis?.cancel()
-  }, [])
+  const { speak, activeText, loadingText } = useKoreanSpeech()
 
   const nextArticle = useMemo(() => {
     if (!article) return undefined
@@ -41,24 +39,7 @@ function ReaderContent() {
   }
 
   const currentProgress = progress[article.id]
-  const speak = (text: string) => {
-    if (!('speechSynthesis' in window)) {
-      toast.error('当前浏览器不支持语音朗读')
-      return
-    }
-    if (speaking) {
-      window.speechSynthesis.cancel()
-      setSpeaking(false)
-      return
-    }
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = 'ko-KR'
-    utterance.rate = 0.82
-    utterance.onend = () => setSpeaking(false)
-    utterance.onerror = () => setSpeaking(false)
-    window.speechSynthesis.speak(utterance)
-    setSpeaking(true)
-  }
+  const fullText = article.blocks.map((block) => block.ko).join(' ')
 
   const toggleTranslation = (key: string) => {
     setTranslations((current) => {
@@ -69,8 +50,15 @@ function ReaderContent() {
     })
   }
 
-  const openWord = (key: string, vocab: VocabItem, sentenceKo: string, sentenceZh: string) => {
-    setActiveWord({ key, vocab, sentenceKo, sentenceZh })
+  const openWord = (key: string, surface: string, vocab: VocabItem | undefined, sentenceKo: string, sentenceZh: string) => {
+    const resolvedVocab = vocab ?? {
+      lemma: surface,
+      meaningZh: '暂未添加中文释义',
+      pos: '未注释',
+      forms: [surface],
+    }
+    setActiveWord({ key, surface, vocab: resolvedVocab, annotated: Boolean(vocab), sentenceKo, sentenceZh })
+    void speak(surface)
     incrementLookup(article.id)
   }
 
@@ -117,7 +105,7 @@ function ReaderContent() {
             </div>
             <div className="flex flex-wrap items-center gap-1">
               {!independent && <button type="button" className={`control-button ${showAll ? 'control-active' : ''}`} onClick={() => setShowAll((value) => !value)} aria-pressed={showAll}><Languages size={17} aria-hidden="true" />全文翻译</button>}
-              <button type="button" className="control-button" onClick={() => speak(article.blocks.map((block) => block.ko).join(' '))}><Volume2 size={17} aria-hidden="true" />{speaking ? '停止朗读' : '朗读全文'}</button>
+              <button type="button" className="control-button" onClick={() => speak(fullText)}>{loadingText === fullText ? <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}{loadingText === fullText ? '加载语音' : activeText === fullText ? '停止朗读' : '朗读全文'}</button>
               <div className="flex items-center" role="group" aria-label="正文字号">
                 <button type="button" className="icon-button" onClick={() => setFontSize((size) => Math.max(18, size - 1))} disabled={fontSize <= 18} aria-label="减小正文字号"><Minus size={17} /></button>
                 <span className="w-8 text-center text-sm" aria-live="polite">{fontSize}</span>
@@ -127,7 +115,7 @@ function ReaderContent() {
           </div>
 
           <div className="reader-notice">
-            {independent ? <><EyeOff size={17} aria-hidden="true" /><span>翻译与词汇高亮已关闭。卡住时仍可点词或逐句查看。</span></> : <><Eye size={17} aria-hidden="true" /><span>先理解故事，不必一次记住所有词。点击带下划线的词查看释义。</span></>}
+            {independent ? <><EyeOff size={17} aria-hidden="true" /><span>翻译与词汇高亮已关闭。每个韩语词仍可点击，卡住时也可逐句查看。</span></> : <><Eye size={17} aria-hidden="true" /><span>每个韩语词都能点击。珊瑚色下划线表示已有中文注释，其余词可听发音并加入复习。</span></>}
           </div>
 
           <div className="reader-text" style={{ fontSize: `${fontSize}px` }}>
@@ -140,18 +128,18 @@ function ReaderContent() {
                     <div className="sentence-block" key={key}>
                       <div className="sentence-line">
                         <p lang="ko" className="sentence-ko">
-                          {highlightVocabulary(sentence.ko, article.vocab).map((part, partIndex) => part.vocab ? (
+                          {tokenizeKoreanWords(sentence.ko, article.vocab).map((part, partIndex) => part.isWord ? (
                             <button
                               type="button"
                               key={`${part.text}-${partIndex}`}
-                              className={`word-button ${independent ? 'word-button-plain' : ''} ${userWords[part.vocab.lemma] ? 'word-saved' : ''}`}
-                              onClick={() => openWord(key, part.vocab!, sentence.ko, sentence.zh)}
-                              aria-label={`查看 ${part.vocab.lemma} 的中文释义`}
+                              className={`word-button ${independent ? 'word-button-plain' : ''} ${part.vocab ? '' : 'word-button-unlisted'} ${userWords[part.vocab?.lemma ?? part.text] ? 'word-saved' : ''}`}
+                              onClick={() => openWord(key, part.text, part.vocab, sentence.ko, sentence.zh)}
+                              aria-label={part.vocab ? `查看 ${part.vocab.lemma} 的中文释义` : `打开 ${part.text} 词卡并朗读`}
                             >{part.text}</button>
                           ) : <span key={`${part.text}-${partIndex}`}>{part.text}</span>)}
                         </p>
                         <div className="sentence-actions">
-                          <button type="button" className="sentence-action" onClick={() => speak(sentence.ko)} aria-label="朗读这句话"><Volume2 size={16} aria-hidden="true" /></button>
+                          <button type="button" className="sentence-action" onClick={() => speak(sentence.ko)} aria-label={activeText === sentence.ko ? '停止朗读这句话' : '朗读这句话'}>{loadingText === sentence.ko ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}</button>
                           <button type="button" className={`sentence-action ${translationVisible ? 'sentence-action-active' : ''}`} onClick={() => toggleTranslation(key)} disabled={!sentence.zh} aria-label={!sentence.zh ? '这句话暂无逐句翻译' : translationVisible ? '隐藏这句话翻译' : '查看这句话翻译'} aria-expanded={translationVisible}><Languages size={16} aria-hidden="true" /></button>
                         </div>
                       </div>
@@ -159,12 +147,15 @@ function ReaderContent() {
                       {activeWord?.key === key && (
                         <div className="word-detail" role="region" aria-label={`${activeWord.vocab.lemma} 词汇详情`}>
                           <button type="button" className="icon-button absolute right-2 top-2" onClick={() => setActiveWord(null)} aria-label="关闭词汇详情"><X size={17} /></button>
-                          <div className="flex flex-wrap items-baseline gap-2 pr-10">
+                          <div className="flex flex-wrap items-center gap-2 pr-10">
                             <strong lang="ko" className="font-serif text-2xl">{activeWord.vocab.lemma}</strong>
+                            <button type="button" className="sentence-action" onClick={() => speak(activeWord.vocab.lemma)} aria-label={`${activeWord.annotated ? '朗读原形' : '朗读单词'} ${activeWord.vocab.lemma}`}>{loadingText === activeWord.vocab.lemma ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}</button>
                             <span className="text-xs text-muted-foreground">{activeWord.vocab.pos}</span>
                           </div>
-                          <p className="mt-2 text-lg font-medium">{activeWord.vocab.meaningZh}</p>
+                          <p className="mt-2 text-lg font-medium">{activeWord.annotated ? activeWord.vocab.meaningZh : '暂未添加中文释义。可以先听发音，再结合整句理解。'}</p>
+                          {activeWord.surface !== activeWord.vocab.lemma && <button type="button" className="control-button mt-4" onClick={() => speak(activeWord.surface)}>{loadingText === activeWord.surface ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}朗读句中形式：{activeWord.surface}</button>}
                           <p lang="ko" className="mt-4 text-sm leading-6 text-muted-foreground">{activeWord.sentenceKo}</p>
+                          {!activeWord.annotated && activeWord.sentenceZh && <p className="mt-2 text-sm leading-6 text-muted-foreground">整句：{activeWord.sentenceZh}</p>}
                           <button type="button" className={userWords[activeWord.vocab.lemma] ? 'button-secondary mt-4' : 'button-primary mt-4'} onClick={addCurrentWord}>
                             {userWords[activeWord.vocab.lemma] ? <Check size={17} aria-hidden="true" /> : <BookmarkPlus size={17} aria-hidden="true" />}
                             {userWords[activeWord.vocab.lemma] ? '更新复习原句' : '加入手机复习'}
@@ -178,7 +169,7 @@ function ReaderContent() {
             ))}
           </div>
 
-          {!article.vocab.length && <p className="mt-6 rounded-lg bg-muted p-4 text-sm leading-6 text-muted-foreground">这篇文章没有词汇注释。你仍可使用逐句翻译；下次导入时可按“原形｜释义｜句中形式”添加词汇。</p>}
+          {!article.vocab.length && <p className="mt-6 rounded-lg bg-muted p-4 text-sm leading-6 text-muted-foreground">这篇文章尚未添加词汇注释，但每个韩语词仍可点击、朗读并加入复习。下次导入时可按“原形｜释义｜句中形式”补充词汇。</p>}
 
           <section className="finish-section">
             {completedNow ? (

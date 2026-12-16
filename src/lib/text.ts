@@ -41,6 +41,28 @@ export function highlightVocabulary(sentence: string, vocab: VocabItem[]) {
   }))
 }
 
+export function tokenizeKoreanWords(sentence: string, vocab: VocabItem[]) {
+  const forms = new Map<string, VocabItem>()
+  vocab.forEach((item) => forms.set(item.lemma, item))
+  vocab.forEach((item) => {
+    item.forms.forEach((form) => {
+      const words = form.match(/[가-힣]+/g) ?? []
+      words.forEach((word) => {
+        if (!forms.has(word)) forms.set(word, item)
+      })
+    })
+  })
+
+  return sentence.split(/([가-힣]+)/g).filter(Boolean).map((text) => {
+    const isWord = /^[가-힣]+$/.test(text)
+    return {
+      text,
+      isWord,
+      vocab: isWord ? forms.get(text) : undefined,
+    }
+  })
+}
+
 export function formatDate(date: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(new Date(date))
 }
