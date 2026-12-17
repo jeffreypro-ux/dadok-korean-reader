@@ -7,6 +7,13 @@
 - 저의 하루（Level 1）
 - 우리 가족（Level 1）
 - 우리 집 고양이（Level 1）
+- 물 좀 주세요（Level 1）
+- 오늘 날씨（Level 1）
+- 시장에 가요（Level 1）
+- 제 취미（Level 1）
+- 지하철을 타요（Level 1）
+- 생일 축하해요（Level 1）
+- 공원에서（Level 1）
 
 来源：https://www.topikguide.com/graded-reader/app/
 
@@ -20,4 +27,4 @@
 - 提示组件：Sonner（MIT License）
 - 其余依赖及许可证见 `package.json` 与对应 npm 包。
 
-未使用外部图片、付费字体或第三方在线音频。朗读由浏览器语音能力生成。
+未使用外部图片或付费字体。内置文章的单词、句子和全文音频由火山引擎韩文语音合成预生成，并随静态网站提供；未命中缓存的导入内容回退到浏览器语音能力。

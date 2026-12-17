@@ -1,11 +1,13 @@
 import type { Article } from '@/types'
+import { additionalArticles } from './new-articles'
+import { withCompleteVocabulary } from './vocabulary'
 
 const source = {
   sourceName: 'TOPIK GUIDE · 다독',
   sourceUrl: 'https://www.topikguide.com/graded-reader/app/',
 }
 
-export const seedArticles: Article[] = [
+const baseArticles: Article[] = [
   {
     ...source,
     id: 'l1-my-day',
@@ -118,6 +120,7 @@ export const seedArticles: Article[] = [
     vocab: [
       { lemma: '가족', meaningZh: '家人；家庭', pos: '名词', forms: ['가족은', '가족을', '가족이', '가족'] },
       { lemma: '명', meaningZh: '名；位（人数单位）', pos: '量词', forms: ['명이에요', '명'] },
+      { lemma: '넷', meaningZh: '四（固有数词；名词前用 네）', pos: '数词', forms: ['네'] },
       { lemma: '아빠', meaningZh: '爸爸', pos: '名词', forms: ['아빠는', '아빠가', '아빠'] },
       { lemma: '엄마', meaningZh: '妈妈', pos: '名词', forms: ['엄마는', '엄마를', '엄마하고', '엄마가', '엄마'] },
       { lemma: '동생', meaningZh: '弟弟或妹妹', pos: '名词', forms: ['동생은', '동생하고', '동생을', '동생이', '동생'] },
@@ -212,3 +215,5 @@ export const seedArticles: Article[] = [
     ],
   },
 ]
+
+export const seedArticles: Article[] = [...baseArticles, ...additionalArticles].map(withCompleteVocabulary)

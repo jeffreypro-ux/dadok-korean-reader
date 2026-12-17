@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+import { build } from 'esbuild'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outputDir = path.join(root, 'public', 'audio')
@@ -10,17 +10,26 @@ const manifestPath = path.join(outputDir, 'manifest.json')
 const dryRun = process.argv.includes('--dry-run')
 
 async function importTypeScript(relativePath) {
-  const source = await readFile(path.join(root, relativePath), 'utf8')
-  const result = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  const result = await build({
+    entryPoints: [path.join(root, relativePath)],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    target: 'node20',
+    logLevel: 'silent',
   })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputText).toString('base64')}`)
+  const source = result.outputFiles[0].text
+  return import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 }
 
 const [{ seedArticles }, { sentencePairs, tokenizeKoreanWords }] = await Promise.all([
   importTypeScript('src/data/articles.ts'),
   importTypeScript('src/lib/text.ts'),
-])
+]).catch((error) => {
+  console.error(error instanceof Error ? error.message : error)
+  process.exit(1)
+})
 
 const entries = new Map()
 function addText(text) {
